@@ -10,7 +10,10 @@
 
 # FIXME: the index joint shall have the same value as middle finger. The following is W/A for a broken hand debug.
 gripper_joint_mapping:
-  - gripper_width: 0.000  # 0cm
+  - gripper_width: 0.000  # fully closed
+    joint_positions: [0.000, 0.50, 1.47, 1.47, 1.47, 1.47]
+
+  - gripper_width: 0.001  # 0.1cm
     joint_positions: [1.20, 0.20, 1.08, 1.47, 1.47, 1.44]
 
   - gripper_width: 0.010  # 1cm
