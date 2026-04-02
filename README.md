@@ -1,6 +1,6 @@
-# Inspire RH56 Hand Utils
+# Dex Hand Utils
 
-Utility nodes for Inspire RH56 Hand gripper action adapter with configurable joint mapping.
+Utility nodes for DexHand gripper action adapter with configurable joint mapping.
 
 ## hand_gripper_action_adapter
 
@@ -28,7 +28,7 @@ The adapter maps gripper width commands to the following 6 joints:
 ### Parameters
 - `action_server_name` (string, default: `hand_gripper_cmd`) - Name of the action server
 - `gripper_command_topic` (string, default: `hand_gripper_command`) - Topic for simple gripper commands
-- `position_controller_topic` (string, default: `/inspire_rh56_hand_joint_position_controller/commands`) - Topic for position controller commands
+- `position_controller_topic` (string, default: `/dexhand_position_controller/commands`) - Topic for position controller commands
 - `mapping_config_file` (string, default: `gripper_joint_mapping_3finger.yaml`) - YAML mapping configuration file
 - `execution_duration` (double, default: `2.0`) - Duration for hand action execution (seconds)
 
@@ -63,16 +63,16 @@ gripper_joint_mapping:
 
 ```bash
 # Run the hand gripper action adapter with default parameters
-ros2 run inspire_rh56_hand_utils hand_gripper_action_adapter
+ros2 run dexhand_utils hand_gripper_action_adapter
 
 # Run with custom parameters
-ros2 run inspire_rh56_hand_utils hand_gripper_action_adapter --ros-args \
+ros2 run dexhand_utils hand_gripper_action_adapter --ros-args \
   -p action_server_name:=my_hand_gripper_cmd \
   -p gripper_command_topic:=my_hand_gripper_command \
   -p execution_duration:=3.0
 
 # Run with 2-finger gripper mapping
-ros2 run inspire_rh56_hand_utils hand_gripper_action_adapter --ros-args \
+ros2 run dexhand_utils hand_gripper_action_adapter --ros-args \
   -p mapping_config_file:=gripper_joint_mapping_2finger.yaml
 
 # Send gripper commands via action (with feedback)

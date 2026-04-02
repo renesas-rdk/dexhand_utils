@@ -52,8 +52,7 @@ public:
     // Declare parameters with default values
     this->declare_parameter("action_server_name", "hand_gripper_cmd");
     this->declare_parameter("gripper_command_topic", "hand_gripper_command");
-    this->declare_parameter(
-      "position_controller_topic", "/inspire_rh56_hand_joint_position_controller/commands");
+    this->declare_parameter("position_controller_topic", "/dexhand_position_controller/commands");
     this->declare_parameter("mapping_config_file", "gripper_joint_mapping_3finger.yaml");
     this->declare_parameter("execution_duration", 2.0);  // Hands need more time than grippers
 
@@ -103,7 +102,7 @@ private:
     try {
       // Get the path to the config file
       std::string package_share_directory =
-        ament_index_cpp::get_package_share_directory("inspire_rh56_hand_utils");
+        ament_index_cpp::get_package_share_directory("dexhand_utils");
       std::string config_path = package_share_directory + "/config/" + mapping_config_file_;
 
       RCLCPP_INFO(this->get_logger(), "Loading gripper mapping from: %s", config_path.c_str());
