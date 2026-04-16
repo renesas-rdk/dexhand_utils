@@ -38,8 +38,20 @@ The adapter maps gripper width commands to the following 6 joints:
 - Position controller topic (std_msgs/Float64MultiArray) - Position commands to hand controller
 
 ### Configuration Files
+
+Generic (legacy):
 - `config/gripper_joint_mapping_3finger.yaml` - 3-finger gripper mimicking (max_width: 0.055m)
 - `config/gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper mimicking (max_width: 0.060m)
+
+RH56E2-specific:
+- `config/rh56e2_gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper (max_width: 0.060m)
+- `config/rh56e2_gripper_joint_mapping_3finger.yaml` - 3-finger tripod gripper (max_width: 0.060m)
+- `config/rh56e2_gripper_joint_mapping_5finger.yaml` - 5-finger power grasp (max_width: 0.080m)
+
+RH56-specific:
+- `config/rh56_gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper (max_width: 0.060m)
+- `config/rh56_gripper_joint_mapping_3finger.yaml` - 3-finger tripod gripper (max_width: 0.060m)
+- `config/rh56_gripper_joint_mapping_5finger.yaml` - 5-finger power grasp (max_width: 0.080m)
 
 The YAML mapping format:
 ```yaml

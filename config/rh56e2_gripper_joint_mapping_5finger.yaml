@@ -1,0 +1,48 @@
+# RH56E2 5-Finger (Power Grasp) Gripper Mimicking Configuration
+# Maps gripper width (in meters) to 6-joint hand positions (in radians)
+# All five fingers close simultaneously for a full power grasp
+# Thumb yaw rotates inward to oppose the four fingers
+#
+# Joint ranges (radians, 0 = open, positive = flexion/closure):
+#   thumb_proximal_yaw_joint:   0.0 – 1.658
+#   thumb_proximal_pitch_joint: 0.0 – 0.62
+#   index_proximal_joint:       0.0 – 1.4381
+#   middle_proximal_joint:      0.0 – 1.4381
+#   ring_proximal_joint:        0.0 – 1.4381
+#   pinky_proximal_joint:       0.0 – 1.4381
+#
+# gripper_width: The parallel gripper width from 0.0 to max_width
+# joint_positions: Array of 6 joint positions corresponding to:
+#   [thumb_proximal_yaw_joint, thumb_proximal_pitch_joint, index_proximal_joint,
+#    middle_proximal_joint, ring_proximal_joint, pinky_proximal_joint]
+
+gripper_joint_mapping:
+  - gripper_width: 0.000  # fully closed
+    joint_positions: [0.000, 0.50, 1.43, 1.43, 1.43, 1.43]
+
+  - gripper_width: 0.001  # 0.1cm
+    joint_positions: [1.45, 0.28, 0.72, 0.72, 0.72, 0.72]
+
+  - gripper_width: 0.010  # 1cm
+    joint_positions: [1.45, 0.20, 0.70, 0.70, 0.70, 0.70]
+
+  - gripper_width: 0.020  # 2cm
+    joint_positions: [1.45, 0.15, 0.65, 0.65, 0.65, 0.65]
+
+  - gripper_width: 0.030  # 3cm
+    joint_positions: [1.45, 0.10, 0.60, 0.60, 0.60, 0.60]
+
+  - gripper_width: 0.040  # 4cm
+    joint_positions: [1.45, 0.08, 0.55, 0.55, 0.55, 0.55]
+
+  - gripper_width: 0.050  # 5cm
+    joint_positions: [1.45, 0.06, 0.50, 0.50, 0.50, 0.50]
+
+  - gripper_width: 0.060  # 6cm
+    joint_positions: [1.45, 0.04, 0.45, 0.45, 0.45, 0.45]
+
+  - gripper_width: 0.070  # 7cm
+    joint_positions: [1.45, 0.02, 0.40, 0.40, 0.40, 0.40]
+
+  - gripper_width: 0.080  # 8cm (max_width)
+    joint_positions: [1.45, 0.00, 0.30, 0.30, 0.30, 0.30]
