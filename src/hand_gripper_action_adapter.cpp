@@ -266,9 +266,10 @@ private:
 
   void gripper_command_callback(const control_msgs::msg::GripperCommand::SharedPtr msg)
   {
-    RCLCPP_INFO(
-      this->get_logger(), "Received simple hand gripper command: position=%.4f, max_effort=%.2f",
-      msg->position, msg->max_effort);
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), 1000,
+      "Received simple hand gripper command: position=%.4f, max_effort=%.2f", msg->position,
+      msg->max_effort);
 
     // Validate command parameters
     if (msg->position < 0.0 || msg->position > max_gripper_width_) {
@@ -297,8 +298,8 @@ private:
     auto position_cmd = std_msgs::msg::Float64MultiArray();
     position_cmd.data = joint_positions;
 
-    RCLCPP_INFO(
-      this->get_logger(),
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), 1000,
       "Sending hand position commands for gripper width %.4f: [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]",
       gripper_width, joint_positions[0], joint_positions[1], joint_positions[2], joint_positions[3],
       joint_positions[4], joint_positions[5]);
