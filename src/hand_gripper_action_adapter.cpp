@@ -21,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "yaml-cpp/yaml.h"
 
 using namespace std::chrono_literals;
@@ -85,6 +87,14 @@ public:
     gripper_command_sub_ = this->create_subscription<control_msgs::msg::GripperCommand>(
       gripper_command_topic_, 10,
       std::bind(&HandGripperActionAdapter::gripper_command_callback, this, std::placeholders::_1));
+
+    // Create subscriber for runtime gripper-mapping hot-reload requests.
+    // transient_local so a late-joining subscriber latches the latest mapping
+    // published by object_gripper_mapping_setter (which uses the same QoS).
+    auto mapping_qos = rclcpp::QoS(1).transient_local().reliable();
+    mapping_request_sub_ = this->create_subscription<std_msgs::msg::String>(
+      "gripper_mapping_request", mapping_qos,
+      std::bind(&HandGripperActionAdapter::mapping_request_callback, this, std::placeholders::_1));
 
     RCLCPP_INFO(this->get_logger(), "Hand Gripper Action Adapter initialized");
     RCLCPP_INFO(this->get_logger(), "Action server: %s", action_server_name_.c_str());
@@ -173,6 +183,9 @@ private:
 
   std::vector<double> interpolate_joint_positions(double gripper_width)
   {
+    // Guard against concurrent mutation from mapping_request_callback hot-reloads.
+    std::lock_guard<std::mutex> lock(mappings_mutex_);
+
     // Clamp gripper width to valid range
     gripper_width = std::clamp(gripper_width, 0.0, max_gripper_width_);
 
@@ -232,11 +245,17 @@ private:
     RCLCPP_INFO(
       this->get_logger(), "Goal position: %.4f m, max_effort: %.2f N", goal_position, goal_effort);
 
-    // Validate goal parameters
-    if (goal_position < 0.0 || goal_position > max_gripper_width_) {
+    // Validate goal parameters (snapshot max_gripper_width_ under lock since
+    // it can be mutated by mapping_request_callback hot-reloads).
+    double current_max_width;
+    {
+      std::lock_guard<std::mutex> lock(mappings_mutex_);
+      current_max_width = max_gripper_width_;
+    }
+    if (goal_position < 0.0 || goal_position > current_max_width) {
       RCLCPP_WARN(
         this->get_logger(), "Invalid gripper position: %.4f m. Valid range: [0.0, %.4f]",
-        goal_position, max_gripper_width_);
+        goal_position, current_max_width);
       return rclcpp_action::GoalResponse::REJECT;
     }
 
@@ -271,11 +290,18 @@ private:
       "Received simple hand gripper command: position=%.4f, max_effort=%.2f", msg->position,
       msg->max_effort);
 
-    // Validate command parameters
-    if (msg->position < 0.0 || msg->position > max_gripper_width_) {
+    // Validate command parameters (snapshot max_gripper_width_ under lock
+    // since it can be mutated by mapping_request_callback hot-reloads;
+    // release before calling send_position_command, which locks internally).
+    double current_max_width;
+    {
+      std::lock_guard<std::mutex> lock(mappings_mutex_);
+      current_max_width = max_gripper_width_;
+    }
+    if (msg->position < 0.0 || msg->position > current_max_width) {
       RCLCPP_WARN(
         this->get_logger(), "Invalid gripper position: %.4f m. Valid range: [0.0, %.4f]",
-        msg->position, max_gripper_width_);
+        msg->position, current_max_width);
       return;
     }
 
@@ -287,6 +313,46 @@ private:
 
     // Send position command directly (no action feedback needed for simple commands)
     send_position_command(msg->position);
+  }
+
+  // Hot-reload the gripper-to-joint mapping at runtime. The message payload
+  // is the YAML filename relative to `dexhand_utils/config/` (same format as
+  // the `mapping_config_file` launch parameter). On parse failure the
+  // previous mapping is restored so the adapter stays in a usable state.
+  void mapping_request_callback(const std_msgs::msg::String::SharedPtr msg)
+  {
+    if (msg->data.empty()) {
+      RCLCPP_WARN(this->get_logger(), "Received empty gripper_mapping_request; ignoring.");
+      return;
+    }
+
+    const std::string new_file = msg->data;
+    double new_max_width = 0.0;
+
+    {
+      std::lock_guard<std::mutex> lock(mappings_mutex_);
+      if (new_file == mapping_config_file_) {
+        RCLCPP_DEBUG(
+          this->get_logger(), "Mapping request '%s' matches current; skipping reload.",
+          new_file.c_str());
+        return;
+      }
+      const std::string previous_file = mapping_config_file_;
+      mapping_config_file_ = new_file;
+      if (!load_gripper_mapping()) {
+        RCLCPP_ERROR(
+          this->get_logger(), "Failed to hot-reload gripper mapping '%s'; reverting to '%s'.",
+          new_file.c_str(), previous_file.c_str());
+        mapping_config_file_ = previous_file;
+        (void)load_gripper_mapping();
+        return;
+      }
+      new_max_width = max_gripper_width_;
+    }
+
+    RCLCPP_INFO(
+      this->get_logger(), "Hot-reloaded gripper mapping: '%s' (max_width=%.4f m)", new_file.c_str(),
+      new_max_width);
   }
 
   void send_position_command(double gripper_width)
@@ -372,6 +438,7 @@ private:
   rclcpp_action::Server<ParallelGripperCommand>::SharedPtr action_server_;
   rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr position_command_pub_;
   rclcpp::Subscription<control_msgs::msg::GripperCommand>::SharedPtr gripper_command_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mapping_request_sub_;
 
   // Parameters
   std::string action_server_name_;
@@ -381,7 +448,10 @@ private:
   double execution_duration_;
   double max_gripper_width_;
 
-  // Gripper mapping data
+  // Gripper mapping data. Guarded by mappings_mutex_ because
+  // mapping_request_callback can rebuild it concurrently with
+  // interpolate_joint_positions / handle_goal / gripper_command_callback.
+  std::mutex mappings_mutex_;
   std::vector<GripperMapping> gripper_mappings_;
 };
 
