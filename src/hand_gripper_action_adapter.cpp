@@ -30,6 +30,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
+#include "std_msgs/msg/float64.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "yaml-cpp/yaml.h"
@@ -56,6 +57,7 @@ public:
     this->declare_parameter("gripper_command_topic", "hand_gripper_command");
     this->declare_parameter("position_controller_topic", "/dexhand_position_controller/commands");
     this->declare_parameter("mapping_config_file", "gripper_joint_mapping_3finger.yaml");
+    this->declare_parameter("max_width_topic", "gripper_max_width");
     this->declare_parameter("execution_duration", 2.0);  // Hands need more time than grippers
 
     // Get parameters
@@ -63,6 +65,7 @@ public:
     gripper_command_topic_ = this->get_parameter("gripper_command_topic").as_string();
     position_controller_topic_ = this->get_parameter("position_controller_topic").as_string();
     mapping_config_file_ = this->get_parameter("mapping_config_file").as_string();
+    max_width_topic_ = this->get_parameter("max_width_topic").as_string();
     execution_duration_ = this->get_parameter("execution_duration").as_double();
 
     // Load gripper-to-joint mapping from YAML file
@@ -83,6 +86,11 @@ public:
     position_command_pub_ =
       this->create_publisher<std_msgs::msg::Float64MultiArray>(position_controller_topic_, 10);
 
+    auto max_width_qos = rclcpp::QoS(1).transient_local().reliable();
+    max_width_pub_ =
+      this->create_publisher<std_msgs::msg::Float64>(max_width_topic_, max_width_qos);
+    publish_max_width(max_gripper_width_);
+
     // Create subscriber for simple gripper commands
     gripper_command_sub_ = this->create_subscription<control_msgs::msg::GripperCommand>(
       gripper_command_topic_, 10,
@@ -101,6 +109,7 @@ public:
     RCLCPP_INFO(this->get_logger(), "Gripper command topic: %s", gripper_command_topic_.c_str());
     RCLCPP_INFO(
       this->get_logger(), "Position controller topic: %s", position_controller_topic_.c_str());
+    RCLCPP_INFO(this->get_logger(), "Max width topic: %s", max_width_topic_.c_str());
     RCLCPP_INFO(this->get_logger(), "Max gripper width: %.4f m", max_gripper_width_);
     RCLCPP_INFO(this->get_logger(), "Execution duration: %.1f seconds", execution_duration_);
     RCLCPP_INFO(this->get_logger(), "Loaded %zu gripper mapping points", gripper_mappings_.size());
@@ -350,9 +359,17 @@ private:
       new_max_width = max_gripper_width_;
     }
 
+    publish_max_width(new_max_width);
     RCLCPP_INFO(
       this->get_logger(), "Hot-reloaded gripper mapping: '%s' (max_width=%.4f m)", new_file.c_str(),
       new_max_width);
+  }
+
+  void publish_max_width(double max_width)
+  {
+    auto msg = std_msgs::msg::Float64();
+    msg.data = max_width;
+    max_width_pub_->publish(msg);
   }
 
   void send_position_command(double gripper_width)
@@ -437,6 +454,7 @@ private:
   // ROS 2 interfaces
   rclcpp_action::Server<ParallelGripperCommand>::SharedPtr action_server_;
   rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr position_command_pub_;
+  rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr max_width_pub_;
   rclcpp::Subscription<control_msgs::msg::GripperCommand>::SharedPtr gripper_command_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mapping_request_sub_;
 
@@ -445,6 +463,7 @@ private:
   std::string gripper_command_topic_;
   std::string position_controller_topic_;
   std::string mapping_config_file_;
+  std::string max_width_topic_;
   double execution_duration_;
   double max_gripper_width_;
 
