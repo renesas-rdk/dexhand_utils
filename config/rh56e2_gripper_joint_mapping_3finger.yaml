@@ -1,10 +1,23 @@
-# RH56E2 3-Finger Gripper Mapping Calibration Template
-# Fill joint_positions with measured/calibrated joint angles in radians.
-# joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky]
-# For 3-finger grasp, ring/pinky usually stay closed.
+# RH56E2 3-Finger Gripper Mimicking Configuration
+# Maps gripper width (in meters) to 6-joint hand positions (in radians)
+# Uses thumb, index, and middle fingers as a tripod gripper
+# Ring and pinky fingers are held fully closed during grasp
+#
+# Joint ranges (radians, 0 = open, positive = flexion/closure):
+#   thumb_proximal_yaw_joint:   0.0 – 1.658
+#   thumb_proximal_pitch_joint: 0.0 – 0.62
+#   index_proximal_joint:       0.0 – 1.4381
+#   middle_proximal_joint:      0.0 – 1.4381
+#   ring_proximal_joint:        0.0 – 1.4381
+#   pinky_proximal_joint:       0.0 – 1.4381
+#
+# gripper_width: The parallel gripper width from 0.0 to max_width
+# joint_positions: Array of 6 joint positions corresponding to:
+#   [thumb_proximal_yaw_joint, thumb_proximal_pitch_joint, index_proximal_joint,
+#    middle_proximal_joint, ring_proximal_joint, pinky_proximal_joint]
 
 gripper_joint_mapping:
-  - gripper_width: 0.000  # 0.0cm, fully closed; calibrate this point carefully
+  - gripper_width: 0.000  # 0.0cm, fully closed;
     joint_positions: [1.58, 0.30, 0.79, 0.73, 1.43, 1.43]
 
   - gripper_width: 0.001  # 0.1cm
