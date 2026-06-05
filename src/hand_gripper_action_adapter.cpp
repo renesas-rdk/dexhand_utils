@@ -57,7 +57,7 @@ public:
     this->declare_parameter("action_server_name", "hand_gripper_cmd");
     this->declare_parameter("gripper_command_topic", "hand_gripper_command");
     this->declare_parameter("position_controller_topic", "/dexhand_position_controller/commands");
-    this->declare_parameter("mapping_config_file", "gripper_joint_mapping_3finger.yaml");
+    this->declare_parameter("mapping_config_file", "rh56e2_gripper_joint_mapping.yaml");
     this->declare_parameter("max_width_topic", "gripper_max_width");
     this->declare_parameter("profile_topic", "set_grasp_profile");
     this->declare_parameter("execution_duration", 2.0);  // Hands need more time than grippers
