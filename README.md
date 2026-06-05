@@ -41,11 +41,13 @@ The adapter maps gripper width commands to the following 6 joints:
 
 ### Configuration Files
 
-The mapping is a single **multi-profile** YAML — one file holding every grasp profile, keyed by name. The
-old per-finger files (`*_2finger.yaml` / `*_3finger.yaml` / `*_5finger.yaml`) have been consolidated and removed.
+The mapping is a single **multi-profile** YAML — one file holding every grasp profile, keyed by name:
 
 - `config/rh56e2_gripper_joint_mapping.yaml` - RH56E2, profiles: `full_hand` (max_width 0.120m),
   `three_fingers` (0.120m), `pinch` (0.100m). `default_profile: full_hand`.
+- `config/rh56_gripper_joint_mapping.yaml` - RH56, profiles: `full_hand` (max_width 0.080m),
+  `three_fingers` (0.060m), `pinch` (0.060m). `default_profile: full_hand`. (The legacy
+  `rh56_gripper_joint_mapping_{2,3,5}finger.yaml` files remain as the single-profile sources.)
 
 The YAML mapping format:
 ```yaml
