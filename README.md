@@ -86,11 +86,11 @@ ros2 run dexhand_utils hand_gripper_action_adapter --ros-args \
 ros2 topic pub -1 /set_grasp_profile std_msgs/msg/String "{data: 'three_fingers'}"
 
 # Send gripper commands via action (with feedback)
-ros2 action send_goal /hand_gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {position: [0.03], max_effort: [10.0]}}"
+ros2 action send_goal /hand_gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {position: [0.03], effort: [10.0]}}"
 
 # Send simple gripper commands via topic (no feedback)
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, max_effort: 10.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, effort: 10.0}"
 
 # Close hand via topic
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, max_effort: 5.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, effort: 5.0}"
 ```

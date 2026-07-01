@@ -1,3 +1,18 @@
+# RH2 Gripper-to-Joint Mapping (multi-profile)
+#
+# joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky] (radians).
+# This matches the joint order of the ruiyan_rh2_hand_joint_position_controller:
+#   [thumb_proximal_yaw_joint, thumb_proximal_pitch_joint,
+#    index_proximal_joint, middle_proximal_joint, ring_proximal_joint, pinky_proximal_joint]
+#
+# Profiles (max_gripper_width per profile is taken from the last/widest mapping entry):
+#   full_hand     -> 5-finger power grasp; all five fingers participate       (max_width 0.080m)
+#   three_fingers -> 3-finger tripod grasp (thumb + index + middle)           (max_width 0.080m)
+#   pinch         -> 2-finger parallel/pinch grasp (thumb + index)            (max_width 0.050m)
+#
+# default_profile is the profile used until one is selected at runtime.
+# Switch profiles at runtime by publishing the profile name on the `set_grasp_profile` topic.
+
 default_profile: full_hand
 profiles:
   full_hand:
