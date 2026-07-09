@@ -235,24 +235,36 @@ private:
   // Profile switching
   void profile_callback(const std_msgs::msg::String::SharedPtr msg)
   {
-    std::lock_guard<std::mutex> lock(profile_mutex_);
+    double redrive_width = -1.0;
+    {
+      std::lock_guard<std::mutex> lock(profile_mutex_);
 
-    if (profiles_.find(msg->data) == profiles_.end()) {
-      RCLCPP_WARN(this->get_logger(), "Unknown profile '%s'. Available: ", msg->data.c_str());
-      for (const auto & [name, _] : profiles_) {
-        RCLCPP_WARN(this->get_logger(), "  - %s", name.c_str());
+      if (profiles_.find(msg->data) == profiles_.end()) {
+        RCLCPP_WARN(this->get_logger(), "Unknown profile '%s'. Available: ", msg->data.c_str());
+        for (const auto & [name, _] : profiles_) {
+          RCLCPP_WARN(this->get_logger(), "  - %s", name.c_str());
+        }
+        return;
       }
-      return;
+      if (current_profile_ == msg->data) {
+        RCLCPP_DEBUG(this->get_logger(), "Profile '%s' already active", msg->data.c_str());
+        return;
+      }
+      current_profile_ = msg->data;
+      max_gripper_width_ = max_widths_.at(current_profile_);
+      RCLCPP_INFO(
+        this->get_logger(), "Switched to profile: '%s' (max_width=%.4f m)",
+        current_profile_.c_str(), max_gripper_width_);
+      redrive_width = last_commanded_width_;
     }
-    if (current_profile_ == msg->data) {
-      RCLCPP_DEBUG(this->get_logger(), "Profile '%s' already active", msg->data.c_str());
-      return;
+    // Re-drive the hand with the last commanded width mapped through the NEW
+    // profile. /set_grasp_profile and the width command arrive on different
+    // topics with no cross-topic ordering guarantee, so under load the width
+    // command can be processed first (mapped with the old profile) and the
+    // hand would keep the old posture until the next command.
+    if (redrive_width >= 0.0) {
+      send_position_command(redrive_width);
     }
-    current_profile_ = msg->data;
-    max_gripper_width_ = max_widths_.at(current_profile_);
-    RCLCPP_INFO(
-      this->get_logger(), "Switched to profile: '%s' (max_width=%.4f m)", current_profile_.c_str(),
-      max_gripper_width_);
   }
 
   double get_active_max_width() { return max_widths_.at(current_profile_); }
@@ -410,6 +422,11 @@ private:
 
   void send_position_command(double gripper_width)
   {
+    {
+      std::lock_guard<std::mutex> lock(profile_mutex_);
+      last_commanded_width_ = gripper_width;
+    }
+
     // Convert gripper width to 6-joint hand positions using interpolation
     std::vector<double> joint_positions = interpolate_joint_positions(gripper_width);
 
@@ -508,6 +525,9 @@ private:
   std::unordered_map<std::string, std::vector<GripperMapping>> profiles_;
   std::unordered_map<std::string, double> max_widths_;
   std::string current_profile_;
+  // Last width accepted by any command path; < 0 until the first command so a
+  // profile switch at startup never moves the hand. Guarded by profile_mutex_.
+  double last_commanded_width_ = -1.0;
   std::mutex profile_mutex_;
 };
 
