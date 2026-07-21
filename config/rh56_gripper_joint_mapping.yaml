@@ -1,8 +1,4 @@
 # RH56 Gripper-to-Joint Mapping (multi-profile)
-# Built from the calibrated single-profile templates in this directory:
-#   rh56_gripper_joint_mapping_2finger.yaml -> pinch
-#   rh56_gripper_joint_mapping_3finger.yaml -> three_fingers
-#   rh56_gripper_joint_mapping_5finger.yaml -> full_hand
 #
 # joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky] (radians)
 # Joint ranges (radians, 0 = open, positive = flexion/closure):

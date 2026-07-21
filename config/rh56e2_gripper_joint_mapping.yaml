@@ -1,8 +1,4 @@
 # RH56E2 Gripper-to-Joint Mapping (multi-profile)
-# Built from calibrated single-profile templates in ros2_ws/config:
-#   rh56e2_gripper_joint_mapping_2finger.yaml -> pinch
-#   rh56e2_gripper_joint_mapping_3finger.yaml -> three_fingers
-#   rh56e2_gripper_joint_mapping_5finger.yaml -> full_hand
 #
 # joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky] (radians)
 # max_gripper_width per profile is taken from the last (widest) mapping entry.
