@@ -1,0 +1,38 @@
+# Gripper-to-Joint Mapping (multi-profile)
+#
+# Maps gripper width (in meters) to 6-joint hand positions (in radians).
+# joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky], i.e.
+#   [thumb_proximal_yaw_joint, thumb_proximal_pitch_joint,
+#    index_proximal_joint, middle_proximal_joint, ring_proximal_joint, pinky_proximal_joint]
+#
+# max_gripper_width per profile is taken from the last (widest) mapping entry.
+# Switch profiles at runtime by publishing the profile name on the `set_grasp_profile` topic.
+#
+# FIXME: the index joint shall have the same value as middle finger. The values below
+# are a W/A for a broken hand debug (carried over from both source templates).
+
+default_profile: three_fingers
+profiles:
+  three_fingers:
+    description: "3-finger grasp using thumb + index + middle; ring/pinky stay neutral/slightly closed (max_width 0.060m)"
+    mapping:
+      - {gripper_width: 0.000, joint_positions: [0.000, 0.50, 1.47, 1.47, 1.47, 1.47]} # fully closed
+      - {gripper_width: 0.001, joint_positions: [1.308, 0.20, 1.08, 0.85, 1.47, 1.44]} # 0.1cm
+      - {gripper_width: 0.010, joint_positions: [1.308, 0.15, 1.03, 0.80, 1.44, 1.41]} # 1cm
+      - {gripper_width: 0.020, joint_positions: [1.308, 0.11, 0.99, 0.75, 1.41, 1.38]} # 2cm
+      - {gripper_width: 0.030, joint_positions: [1.308, 0.08, 0.94, 0.70, 1.38, 1.35]} # 3cm
+      - {gripper_width: 0.040, joint_positions: [1.308, 0.05, 0.89, 0.65, 1.35, 1.32]} # 4cm
+      - {gripper_width: 0.050, joint_positions: [1.308, 0.02, 0.84, 0.58, 1.32, 1.29]} # 5cm
+      - {gripper_width: 0.060, joint_positions: [1.308, 0.00, 0.78, 0.50, 1.29, 1.26]} # 6cm
+
+  pinch:
+    description: "2-finger parallel/pinch grasp using thumb + index; middle/ring/pinky stay neutral/slightly closed (max_width 0.060m)"
+    mapping:
+      - {gripper_width: 0.000, joint_positions: [0.000, 0.50, 1.47, 1.47, 1.47, 1.47]} # fully closed
+      - {gripper_width: 0.001, joint_positions: [1.20, 0.20, 1.08, 1.47, 1.47, 1.44]} # 0.1cm
+      - {gripper_width: 0.010, joint_positions: [1.20, 0.15, 1.03, 1.44, 1.44, 1.41]} # 1cm
+      - {gripper_width: 0.020, joint_positions: [1.20, 0.11, 0.99, 1.42, 1.41, 1.38]} # 2cm
+      - {gripper_width: 0.030, joint_positions: [1.20, 0.08, 0.94, 1.38, 1.38, 1.35]} # 3cm
+      - {gripper_width: 0.040, joint_positions: [1.20, 0.05, 0.89, 1.35, 1.35, 1.32]} # 4cm
+      - {gripper_width: 0.050, joint_positions: [1.20, 0.02, 0.84, 1.32, 1.32, 1.29]} # 5cm
+      - {gripper_width: 0.060, joint_positions: [1.20, 0.00, 0.78, 1.29, 1.29, 1.26]} # 6cm

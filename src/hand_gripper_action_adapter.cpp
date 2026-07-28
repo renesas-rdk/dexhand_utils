@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "control_msgs/action/parallel_gripper_command.hpp"
@@ -56,8 +57,9 @@ public:
     this->declare_parameter("action_server_name", "hand_gripper_cmd");
     this->declare_parameter("gripper_command_topic", "hand_gripper_command");
     this->declare_parameter("position_controller_topic", "/dexhand_position_controller/commands");
-    this->declare_parameter("mapping_config_file", "gripper_joint_mapping_3finger.yaml");
+    this->declare_parameter("mapping_config_file", "rh56e2_gripper_joint_mapping.yaml");
     this->declare_parameter("max_width_topic", "gripper_max_width");
+    this->declare_parameter("profile_topic", "set_grasp_profile");
     this->declare_parameter("execution_duration", 2.0);  // Hands need more time than grippers
 
     // Get parameters
@@ -66,12 +68,12 @@ public:
     position_controller_topic_ = this->get_parameter("position_controller_topic").as_string();
     mapping_config_file_ = this->get_parameter("mapping_config_file").as_string();
     max_width_topic_ = this->get_parameter("max_width_topic").as_string();
+    profile_topic_ = this->get_parameter("profile_topic").as_string();
     execution_duration_ = this->get_parameter("execution_duration").as_double();
 
     // Load gripper-to-joint mapping from YAML file
-    if (!load_gripper_mapping()) {
-      RCLCPP_ERROR(this->get_logger(), "Failed to load gripper mapping configuration");
-      return;
+    if (!load_all_profiles()) {
+      RCLCPP_ERROR(this->get_logger(), "Failed to load gripper profiles");
     }
 
     // Create action server
@@ -96,27 +98,27 @@ public:
       gripper_command_topic_, 10,
       std::bind(&HandGripperActionAdapter::gripper_command_callback, this, std::placeholders::_1));
 
-    // Create subscriber for runtime gripper-mapping hot-reload requests.
-    // transient_local so a late-joining subscriber latches the latest mapping
-    // published by object_gripper_mapping_setter (which uses the same QoS).
-    auto mapping_qos = rclcpp::QoS(1).transient_local().reliable();
-    mapping_request_sub_ = this->create_subscription<std_msgs::msg::String>(
-      "gripper_mapping_request", mapping_qos,
-      std::bind(&HandGripperActionAdapter::mapping_request_callback, this, std::placeholders::_1));
+    profile_sub_ = this->create_subscription<std_msgs::msg::String>(
+      profile_topic_, 10,
+      std::bind(&HandGripperActionAdapter::profile_callback, this, std::placeholders::_1));
 
     RCLCPP_INFO(this->get_logger(), "Hand Gripper Action Adapter initialized");
     RCLCPP_INFO(this->get_logger(), "Action server: %s", action_server_name_.c_str());
     RCLCPP_INFO(this->get_logger(), "Gripper command topic: %s", gripper_command_topic_.c_str());
+    RCLCPP_INFO(this->get_logger(), "Profile switch topic: %s", profile_topic_.c_str());
+
     RCLCPP_INFO(
       this->get_logger(), "Position controller topic: %s", position_controller_topic_.c_str());
     RCLCPP_INFO(this->get_logger(), "Max width topic: %s", max_width_topic_.c_str());
     RCLCPP_INFO(this->get_logger(), "Max gripper width: %.4f m", max_gripper_width_);
+    RCLCPP_INFO(
+      this->get_logger(), "Active profile: %s (max_width=%.4f m)", current_profile_.c_str(),
+      get_active_max_width());
     RCLCPP_INFO(this->get_logger(), "Execution duration: %.1f seconds", execution_duration_);
-    RCLCPP_INFO(this->get_logger(), "Loaded %zu gripper mapping points", gripper_mappings_.size());
   }
 
 private:
-  bool load_gripper_mapping()
+  bool load_all_profiles()
   {
     try {
       // Get the path to the config file
@@ -128,92 +130,173 @@ private:
 
       YAML::Node config = YAML::LoadFile(config_path);
 
-      if (!config["gripper_joint_mapping"]) {
-        RCLCPP_ERROR(this->get_logger(), "Missing 'gripper_joint_mapping' in config file");
+      if (!config["profiles"]) {
+        RCLCPP_ERROR(this->get_logger(), "Missing or invalid 'profiles' in config");
         return false;
       }
 
-      const auto & mappings = config["gripper_joint_mapping"];
-      gripper_mappings_.clear();
+      profiles_.clear();
+      max_widths_.clear();
 
-      for (const auto & mapping : mappings) {
-        GripperMapping gm;
-        gm.gripper_width = mapping["gripper_width"].as<double>();
-
-        if (!mapping["joint_positions"] || !mapping["joint_positions"].IsSequence()) {
-          RCLCPP_ERROR(
-            this->get_logger(), "Invalid joint_positions for gripper_width: %f", gm.gripper_width);
+      // load all profiles
+      for (auto it = config["profiles"].begin(); it != config["profiles"].end(); ++it) {
+        std::string name = it->first.as<std::string>();
+        std::vector<GripperMapping> maps;
+        double max_w = 0.0;
+        if (!load_profile_node(name, it->second, maps, max_w)) {
+          RCLCPP_ERROR(this->get_logger(), "Failed to load profile '%s'", name.c_str());
           return false;
         }
-
-        for (const auto & pos : mapping["joint_positions"]) {
-          gm.joint_positions.push_back(pos.as<double>());
-        }
-
-        // Validate that we have exactly 6 joint positions
-        if (gm.joint_positions.size() != 6) {
-          RCLCPP_ERROR(
-            this->get_logger(), "Expected 6 joint positions, got %zu for gripper_width: %f",
-            gm.joint_positions.size(), gm.gripper_width);
-          return false;
-        }
-
-        gripper_mappings_.push_back(gm);
-
-        RCLCPP_DEBUG(
-          this->get_logger(),
-          "Loaded mapping: width=%.3f, joints=[%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]",
-          gm.gripper_width, gm.joint_positions[0], gm.joint_positions[1], gm.joint_positions[2],
-          gm.joint_positions[3], gm.joint_positions[4], gm.joint_positions[5]);
+        profiles_[name] = std::move(maps);
+        max_widths_[name] = max_w;
       }
 
-      // Sort mappings by gripper width for interpolation
-      std::sort(
-        gripper_mappings_.begin(), gripper_mappings_.end(),
-        [](const GripperMapping & a, const GripperMapping & b) {
-          return a.gripper_width < b.gripper_width;
-        });
-
-      // Set max gripper width from the last mapping
-      if (!gripper_mappings_.empty()) {
-        max_gripper_width_ = gripper_mappings_.back().gripper_width;
-      } else {
-        RCLCPP_ERROR(this->get_logger(), "No gripper mappings loaded");
+      if (profiles_.empty()) {
+        RCLCPP_ERROR(this->get_logger(), "No profiles loaded");
         return false;
       }
 
+      std::string default_profile = config["default_profile"]
+                                      ? config["default_profile"].as<std::string>()
+                                      : profiles_.begin()->first;
+
+      if (profiles_.find(default_profile) == profiles_.end()) {
+        RCLCPP_WARN(
+          this->get_logger(), "default_profile '%s' not found, using '%s'", default_profile.c_str(),
+          profiles_.begin()->first.c_str());
+        default_profile = profiles_.begin()->first;
+      }
+      current_profile_ = default_profile;
+      max_gripper_width_ = get_active_max_width();
       return true;
-
     } catch (const std::exception & e) {
-      RCLCPP_ERROR(this->get_logger(), "Exception loading gripper mapping: %s", e.what());
+      RCLCPP_ERROR(this->get_logger(), "Exception loading profiles: %s", e.what());
       return false;
     }
   }
 
+  bool load_profile_node(
+    const std::string & name, const YAML::Node & node, std::vector<GripperMapping> & out,
+    double & max_w)
+  {
+    // Validate that "mapping" key exists and is a YAML sequence (list)
+    if (!node["mapping"] || !node["mapping"].IsSequence()) {
+      RCLCPP_ERROR(this->get_logger(), "Profile '%s' missing 'mapping' sequence", name.c_str());
+      return false;
+    }
+
+    // Clear any previous data in case the output vector was reused
+    out.clear();
+
+    // Iterate over each mapping entry: {gripper_width, joint_positions}
+    for (const auto & m : node["mapping"]) {
+      GripperMapping gm;
+
+      // Parse the scalar gripper_width (in meters)
+      gm.gripper_width = m["gripper_width"].as<double>();
+
+      // Validate that joint_positions exists and is a sequence
+      if (!m["joint_positions"] || !m["joint_positions"].IsSequence()) {
+        RCLCPP_ERROR(this->get_logger(), "Profile '%s' invalid joint_positions", name.c_str());
+        return false;
+      }
+
+      // Parse each joint position (in radians) into the vector
+      for (const auto & p : m["joint_positions"]) {
+        gm.joint_positions.push_back(p.as<double>());
+      }
+
+      // Enforce 6-joint structure (matches the dexterous hand DOF count)
+      if (gm.joint_positions.size() != 6) {
+        RCLCPP_ERROR(
+          this->get_logger(), "Profile '%s' expects 6 joints, got %zu", name.c_str(),
+          gm.joint_positions.size());
+        return false;
+      }
+
+      // Move-construct into output vector (avoids copy of joint_positions)
+      out.push_back(std::move(gm));
+    }
+
+    // Sort entries by gripper_width ascending — required for linear interpolation
+    // (interpolation logic walks the vector and finds bracket [w_i, w_{i+1}])
+    std::sort(out.begin(), out.end(), [](const GripperMapping & a, const GripperMapping & b) {
+      return a.gripper_width < b.gripper_width;
+    });
+
+    // After sort, last element holds the maximum width — used to clamp goals
+    // (returns 0.0 if profile is empty, but we treat empty as failure below)
+    max_w = out.empty() ? 0.0 : out.back().gripper_width;
+
+    // Empty profile is considered invalid
+    return !out.empty();
+  }
+
+  // Profile switching
+  void profile_callback(const std_msgs::msg::String::SharedPtr msg)
+  {
+    double redrive_width = -1.0;
+    {
+      std::lock_guard<std::mutex> lock(profile_mutex_);
+
+      if (profiles_.find(msg->data) == profiles_.end()) {
+        RCLCPP_WARN(this->get_logger(), "Unknown profile '%s'. Available: ", msg->data.c_str());
+        for (const auto & [name, _] : profiles_) {
+          RCLCPP_WARN(this->get_logger(), "  - %s", name.c_str());
+        }
+        return;
+      }
+      if (current_profile_ == msg->data) {
+        RCLCPP_DEBUG(this->get_logger(), "Profile '%s' already active", msg->data.c_str());
+        return;
+      }
+      current_profile_ = msg->data;
+      max_gripper_width_ = max_widths_.at(current_profile_);
+      RCLCPP_INFO(
+        this->get_logger(), "Switched to profile: '%s' (max_width=%.4f m)",
+        current_profile_.c_str(), max_gripper_width_);
+      redrive_width = last_commanded_width_;
+    }
+    // Re-drive the hand with the last commanded width mapped through the NEW
+    // profile. /set_grasp_profile and the width command arrive on different
+    // topics with no cross-topic ordering guarantee, so under load the width
+    // command can be processed first (mapped with the old profile) and the
+    // hand would keep the old posture until the next command.
+    if (redrive_width >= 0.0) {
+      send_position_command(redrive_width);
+    }
+  }
+
+  double get_active_max_width() { return max_widths_.at(current_profile_); }
+
+  // Interpolation (uses active profile)
   std::vector<double> interpolate_joint_positions(double gripper_width)
   {
     // Guard against concurrent mutation from mapping_request_callback hot-reloads.
-    std::lock_guard<std::mutex> lock(mappings_mutex_);
+    std::lock_guard<std::mutex> lock(profile_mutex_);
 
     // Clamp gripper width to valid range
-    gripper_width = std::clamp(gripper_width, 0.0, max_gripper_width_);
+    const auto & gripper_mappings = profiles_.at(current_profile_);
+    double max_gripper_width = max_widths_.at(current_profile_);
+
+    gripper_width = std::clamp(gripper_width, 0.0, max_gripper_width);
 
     // Find the appropriate mapping points for interpolation
-    if (gripper_width <= gripper_mappings_.front().gripper_width) {
-      return gripper_mappings_.front().joint_positions;
+    if (gripper_width <= gripper_mappings.front().gripper_width) {
+      return gripper_mappings.front().joint_positions;
     }
 
-    if (gripper_width >= gripper_mappings_.back().gripper_width) {
-      return gripper_mappings_.back().joint_positions;
+    if (gripper_width >= gripper_mappings.back().gripper_width) {
+      return gripper_mappings.back().joint_positions;
     }
 
     // Find the two mapping points to interpolate between
-    for (size_t i = 0; i < gripper_mappings_.size() - 1; ++i) {
+    for (size_t i = 0; i < gripper_mappings.size() - 1; ++i) {
       if (
-        gripper_width >= gripper_mappings_[i].gripper_width &&
-        gripper_width <= gripper_mappings_[i + 1].gripper_width) {
-        const auto & lower = gripper_mappings_[i];
-        const auto & upper = gripper_mappings_[i + 1];
+        gripper_width >= gripper_mappings[i].gripper_width &&
+        gripper_width <= gripper_mappings[i + 1].gripper_width) {
+        const auto & lower = gripper_mappings[i];
+        const auto & upper = gripper_mappings[i + 1];
 
         // Linear interpolation
         double alpha =
@@ -230,7 +313,7 @@ private:
     }
 
     // Fallback (should not reach here)
-    return gripper_mappings_.front().joint_positions;
+    return gripper_mappings.front().joint_positions;
   }
 
   rclcpp_action::GoalResponse handle_goal(
@@ -251,23 +334,25 @@ private:
       goal_effort = goal->command.effort[0];
     }
 
-    RCLCPP_INFO(
-      this->get_logger(), "Goal position: %.4f m, max_effort: %.2f N", goal_position, goal_effort);
-
-    // Validate goal parameters (snapshot max_gripper_width_ under lock since
-    // it can be mutated by mapping_request_callback hot-reloads).
-    double current_max_width;
+    double max_width = 0.0;
+    std::string profile_name;
     {
-      std::lock_guard<std::mutex> lock(mappings_mutex_);
-      current_max_width = max_gripper_width_;
+      std::lock_guard<std::mutex> lock(profile_mutex_);
+      max_width = get_active_max_width();
+      profile_name = current_profile_;
     }
-    if (goal_position < 0.0 || goal_position > current_max_width) {
+
+    RCLCPP_INFO(
+      this->get_logger(), "Goal position: %.4f m, max_effort: %.2f N (active='%s', max=%.4f)",
+      goal_position, goal_effort, profile_name.c_str(), max_width);
+
+    // Validate goal parameters
+    if (goal_position < 0.0 || goal_position > max_gripper_width_) {
       RCLCPP_WARN(
         this->get_logger(), "Invalid gripper position: %.4f m. Valid range: [0.0, %.4f]",
-        goal_position, current_max_width);
+        goal_position, max_gripper_width_);
       return rclcpp_action::GoalResponse::REJECT;
     }
-
     if (goal_effort < 0.0) {
       RCLCPP_WARN(this->get_logger(), "Invalid max_effort: %.2f N. Must be >= 0.0", goal_effort);
       return rclcpp_action::GoalResponse::REJECT;
@@ -294,23 +379,27 @@ private:
 
   void gripper_command_callback(const control_msgs::msg::GripperCommand::SharedPtr msg)
   {
-    RCLCPP_INFO_THROTTLE(
-      this->get_logger(), *this->get_clock(), 1000,
-      "Received simple hand gripper command: position=%.4f, max_effort=%.2f", msg->position,
-      msg->max_effort);
-
     // Validate command parameters (snapshot max_gripper_width_ under lock
     // since it can be mutated by mapping_request_callback hot-reloads;
     // release before calling send_position_command, which locks internally).
-    double current_max_width;
+    double max_gripper_width = 0.0;
+    std::string profile_name;
     {
-      std::lock_guard<std::mutex> lock(mappings_mutex_);
-      current_max_width = max_gripper_width_;
+      std::lock_guard<std::mutex> lock(profile_mutex_);
+      max_gripper_width = get_active_max_width();
+      profile_name = current_profile_;
     }
-    if (msg->position < 0.0 || msg->position > current_max_width) {
+
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), 1000,
+      "Received simple hand gripper command: position=%.4f, max_effort=%.2f (profile='%s')",
+      msg->position, msg->max_effort, profile_name.c_str());
+
+    // Validate command parameters
+    if (msg->position < 0.0 || msg->position > max_gripper_width) {
       RCLCPP_WARN(
         this->get_logger(), "Invalid gripper position: %.4f m. Valid range: [0.0, %.4f]",
-        msg->position, current_max_width);
+        msg->position, max_gripper_width);
       return;
     }
 
@@ -324,47 +413,6 @@ private:
     send_position_command(msg->position);
   }
 
-  // Hot-reload the gripper-to-joint mapping at runtime. The message payload
-  // is the YAML filename relative to `dexhand_utils/config/` (same format as
-  // the `mapping_config_file` launch parameter). On parse failure the
-  // previous mapping is restored so the adapter stays in a usable state.
-  void mapping_request_callback(const std_msgs::msg::String::SharedPtr msg)
-  {
-    if (msg->data.empty()) {
-      RCLCPP_WARN(this->get_logger(), "Received empty gripper_mapping_request; ignoring.");
-      return;
-    }
-
-    const std::string new_file = msg->data;
-    double new_max_width = 0.0;
-
-    {
-      std::lock_guard<std::mutex> lock(mappings_mutex_);
-      if (new_file == mapping_config_file_) {
-        RCLCPP_DEBUG(
-          this->get_logger(), "Mapping request '%s' matches current; skipping reload.",
-          new_file.c_str());
-        return;
-      }
-      const std::string previous_file = mapping_config_file_;
-      mapping_config_file_ = new_file;
-      if (!load_gripper_mapping()) {
-        RCLCPP_ERROR(
-          this->get_logger(), "Failed to hot-reload gripper mapping '%s'; reverting to '%s'.",
-          new_file.c_str(), previous_file.c_str());
-        mapping_config_file_ = previous_file;
-        (void)load_gripper_mapping();
-        return;
-      }
-      new_max_width = max_gripper_width_;
-    }
-
-    publish_max_width(new_max_width);
-    RCLCPP_INFO(
-      this->get_logger(), "Hot-reloaded gripper mapping: '%s' (max_width=%.4f m)", new_file.c_str(),
-      new_max_width);
-  }
-
   void publish_max_width(double max_width)
   {
     auto msg = std_msgs::msg::Float64();
@@ -374,6 +422,11 @@ private:
 
   void send_position_command(double gripper_width)
   {
+    {
+      std::lock_guard<std::mutex> lock(profile_mutex_);
+      last_commanded_width_ = gripper_width;
+    }
+
     // Convert gripper width to 6-joint hand positions using interpolation
     std::vector<double> joint_positions = interpolate_joint_positions(gripper_width);
 
@@ -456,7 +509,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr position_command_pub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr max_width_pub_;
   rclcpp::Subscription<control_msgs::msg::GripperCommand>::SharedPtr gripper_command_sub_;
-  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr mapping_request_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr profile_sub_;
 
   // Parameters
   std::string action_server_name_;
@@ -464,14 +517,18 @@ private:
   std::string position_controller_topic_;
   std::string mapping_config_file_;
   std::string max_width_topic_;
+  std::string profile_topic_;
   double execution_duration_;
   double max_gripper_width_;
 
-  // Gripper mapping data. Guarded by mappings_mutex_ because
-  // mapping_request_callback can rebuild it concurrently with
-  // interpolate_joint_positions / handle_goal / gripper_command_callback.
-  std::mutex mappings_mutex_;
-  std::vector<GripperMapping> gripper_mappings_;
+  // Profile state
+  std::unordered_map<std::string, std::vector<GripperMapping>> profiles_;
+  std::unordered_map<std::string, double> max_widths_;
+  std::string current_profile_;
+  // Last width accepted by any command path; < 0 until the first command so a
+  // profile switch at startup never moves the hand. Guarded by profile_mutex_.
+  double last_commanded_width_ = -1.0;
+  std::mutex profile_mutex_;
 };
 
 int main(int argc, char * argv[])

@@ -29,45 +29,44 @@ The adapter maps gripper width commands to the following 6 joints:
 - `action_server_name` (string, default: `hand_gripper_cmd`) - Name of the action server
 - `gripper_command_topic` (string, default: `hand_gripper_command`) - Topic for simple gripper commands
 - `position_controller_topic` (string, default: `/dexhand_position_controller/commands`) - Topic for position controller commands
-- `mapping_config_file` (string, default: `gripper_joint_mapping_3finger.yaml`) - YAML mapping configuration file
+- `mapping_config_file` (string, default: `rh56e2_gripper_joint_mapping.yaml`) - multi-profile YAML mapping file (holds every grasp profile)
+- `profile_topic` (string, default: `set_grasp_profile`) - topic to switch the active grasp profile at runtime
 - `execution_duration` (double, default: `2.0`) - Duration for hand action execution (seconds)
 
 ### Topics
 - `~/hand_gripper_cmd` (control_msgs/action/ParallelGripperCommand) - Action server for gripper commands
 - `~/hand_gripper_command` (control_msgs/msg/GripperCommand) - Subscriber for simple gripper commands
+- `set_grasp_profile` (std_msgs/msg/String) - Subscriber to switch the active grasp profile at runtime (payload = profile name, e.g. `three_fingers`)
 - Position controller topic (std_msgs/Float64MultiArray) - Position commands to hand controller
 
 ### Configuration Files
 
-Generic (legacy):
-- `config/gripper_joint_mapping_3finger.yaml` - 3-finger gripper mimicking (max_width: 0.055m)
-- `config/gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper mimicking (max_width: 0.060m)
+The mapping is a single **multi-profile** YAML — one file holding every grasp profile, keyed by name:
 
-RH56E2-specific:
-- `config/rh56e2_gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper (max_width: 0.060m)
-- `config/rh56e2_gripper_joint_mapping_3finger.yaml` - 3-finger tripod gripper (max_width: 0.060m)
-- `config/rh56e2_gripper_joint_mapping_5finger.yaml` - 5-finger power grasp (max_width: 0.080m)
-
-RH56-specific:
-- `config/rh56_gripper_joint_mapping_2finger.yaml` - 2-finger parallel gripper (max_width: 0.060m)
-- `config/rh56_gripper_joint_mapping_3finger.yaml` - 3-finger tripod gripper (max_width: 0.060m)
-- `config/rh56_gripper_joint_mapping_5finger.yaml` - 5-finger power grasp (max_width: 0.080m)
+- `config/rh56e2_gripper_joint_mapping.yaml` - RH56E2, profiles: `full_hand` (max_width 0.120m),
+  `three_fingers` (0.120m), `pinch` (0.100m). `default_profile: full_hand`.
+- `config/rh56_gripper_joint_mapping.yaml` - RH56, profiles: `full_hand` (max_width 0.080m),
+  `three_fingers` (0.060m), `pinch` (0.060m). `default_profile: full_hand`. (The legacy
+  `rh56_gripper_joint_mapping_{2,3,5}finger.yaml` files remain as the single-profile sources.)
 
 The YAML mapping format:
 ```yaml
-gripper_joint_mapping:
-  # 3-finger configuration example
-  - gripper_width: 0.000  # meters
-    joint_positions: [0.0, 0.6, 1.47, 1.47, 1.2, 1.3]  # radians
-  - gripper_width: 0.055  # max_width determined from last entry
-    joint_positions: [1.1, 0.0, 0.0, 0.0, 0.9, 1.0]  # thumb, index, middle open; ring/pinky neutral
-
-  # 2-finger configuration example
-  - gripper_width: 0.000  # meters
-    joint_positions: [0.0, 0.6, 1.47, 1.0, 1.0, 1.0]  # radians
-  - gripper_width: 0.060  # max_width for 2-finger
-    joint_positions: [1.2, 0.0, 0.0, 0.7, 0.7, 0.7]  # thumb, index open; others neutral
+default_profile: full_hand     # profile used until one is selected on set_grasp_profile
+profiles:
+  three_fingers:
+    description: "3-finger tripod grasp (thumb + index + middle)"
+    mapping:                   # joint_positions order: [thumb_yaw, thumb_pitch, index, middle, ring, pinky]
+      - {gripper_width: 0.000, joint_positions: [1.57, 0.29, 0.79, 0.73, 1.43, 1.43]}  # fully closed
+      - {gripper_width: 0.120, joint_positions: [1.57, 0.01, 0.09, 0.05, 1.43, 1.43]}  # max_width = last entry
+  pinch:
+    description: "2-finger pinch grasp (thumb + index)"
+    mapping:
+      - {gripper_width: 0.000, joint_positions: [1.48, 0.31, 0.73, 1.43, 1.43, 1.43]}
+      - {gripper_width: 0.100, joint_positions: [1.48, 0.00, 0.43, 1.43, 1.43, 1.43]}
 ```
+
+Within a profile, `gripper_width` → joint angles is linearly interpolated; `max_gripper_width` is the last
+(widest) entry. Switch the active profile at runtime by publishing its name on `set_grasp_profile`.
 
 ## Usage
 
@@ -83,16 +82,15 @@ ros2 run dexhand_utils hand_gripper_action_adapter --ros-args \
   -p gripper_command_topic:=my_hand_gripper_command \
   -p execution_duration:=3.0
 
-# Run with 2-finger gripper mapping
-ros2 run dexhand_utils hand_gripper_action_adapter --ros-args \
-  -p mapping_config_file:=gripper_joint_mapping_2finger.yaml
+# Switch the active grasp profile at runtime (no restart): full_hand / three_fingers / pinch
+ros2 topic pub -1 /set_grasp_profile std_msgs/msg/String "{data: 'three_fingers'}"
 
 # Send gripper commands via action (with feedback)
-ros2 action send_goal /hand_gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {position: [0.03], max_effort: [10.0]}}"
+ros2 action send_goal /hand_gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {position: [0.03], effort: [10.0]}}"
 
 # Send simple gripper commands via topic (no feedback)
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, max_effort: 10.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, effort: 10.0}"
 
 # Close hand via topic
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, max_effort: 5.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, effort: 5.0}"
 ```
