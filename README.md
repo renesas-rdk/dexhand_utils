@@ -29,25 +29,29 @@ The adapter maps gripper width commands to the following 6 joints:
 - `action_server_name` (string, default: `hand_gripper_cmd`) - Name of the action server
 - `gripper_command_topic` (string, default: `hand_gripper_command`) - Topic for simple gripper commands
 - `position_controller_topic` (string, default: `/dexhand_position_controller/commands`) - Topic for position controller commands
-- `mapping_config_file` (string, default: `rh56e2_gripper_joint_mapping.yaml`) - multi-profile YAML mapping file (holds every grasp profile)
+- `mapping_config_file` (string, default: `rh56e2_gripper_joint_mapping.yaml`) - multi-profile YAML mapping file in this package's `config/` (holds every grasp profile)
 - `profile_topic` (string, default: `set_grasp_profile`) - topic to switch the active grasp profile at runtime
+- `max_width_topic` (string, default: `gripper_max_width`) - topic on which the active profile's max gripper width is published
 - `execution_duration` (double, default: `2.0`) - Duration for hand action execution (seconds)
 
 ### Topics
-- `~/hand_gripper_cmd` (control_msgs/action/ParallelGripperCommand) - Action server for gripper commands
-- `~/hand_gripper_command` (control_msgs/msg/GripperCommand) - Subscriber for simple gripper commands
+- `hand_gripper_cmd` (control_msgs/action/ParallelGripperCommand) - Action server for gripper commands (name set by `action_server_name`)
+- `hand_gripper_command` (control_msgs/msg/GripperCommand) - Subscriber for simple gripper commands (name set by `gripper_command_topic`)
 - `set_grasp_profile` (std_msgs/msg/String) - Subscriber to switch the active grasp profile at runtime (payload = profile name, e.g. `three_fingers`)
+- `gripper_max_width` (std_msgs/msg/Float64, transient_local) - Max gripper width (m) of the default profile, published once at startup
 - Position controller topic (std_msgs/Float64MultiArray) - Position commands to hand controller
 
 ### Configuration Files
 
 The mapping is a single **multi-profile** YAML — one file holding every grasp profile, keyed by name:
 
-- `config/rh56e2_gripper_joint_mapping.yaml` - RH56E2, profiles: `full_hand` (max_width 0.120m),
+- `config/rh56e2_gripper_joint_mapping.yaml` - Inspire RH56E2, profiles: `full_hand` (max_width 0.120m),
   `three_fingers` (0.120m), `pinch` (0.100m). `default_profile: full_hand`.
-- `config/rh56_gripper_joint_mapping.yaml` - RH56, profiles: `full_hand` (max_width 0.080m),
-  `three_fingers` (0.060m), `pinch` (0.060m). `default_profile: full_hand`. (The legacy
-  `rh56_gripper_joint_mapping_{2,3,5}finger.yaml` files remain as the single-profile sources.)
+- `config/rh56_gripper_joint_mapping.yaml` - Inspire RH56, profiles: `full_hand` (max_width 0.080m),
+  `three_fingers` (0.060m), `pinch` (0.060m). `default_profile: full_hand`. Used by
+  `inspire_rh56_hand_bringup` and `piper_arm_inspire_hand_bringup`.
+- `config/rh2_gripper_joint_mapping.yaml` - Ruiyan RH2, profiles: `full_hand` (max_width 0.080m),
+  `three_fingers` (0.080m), `pinch` (0.050m). `default_profile: full_hand`.
 
 The YAML mapping format:
 ```yaml
@@ -89,8 +93,8 @@ ros2 topic pub -1 /set_grasp_profile std_msgs/msg/String "{data: 'three_fingers'
 ros2 action send_goal /hand_gripper_cmd control_msgs/action/ParallelGripperCommand "{command: {position: [0.03], effort: [10.0]}}"
 
 # Send simple gripper commands via topic (no feedback)
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, effort: 10.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.03, max_effort: 10.0}"
 
 # Close hand via topic
-ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, effort: 5.0}"
+ros2 topic pub /hand_gripper_command control_msgs/msg/GripperCommand "{position: 0.0, max_effort: 5.0}"
 ```
